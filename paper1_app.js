@@ -631,7 +631,9 @@ Return ONLY valid JSON:
       ? item.list_or_statements
       : Array.isArray(item?.statements)
         ? item.statements
-        : [];
+        : Array.isArray(item?.match_list)
+          ? item.match_list
+          : [];
     const listOrStatements = rawLines.map((x) => String(x || '').trim()).filter(Boolean);
 
     const topicContext = microTopic || subunit?.title_en || unit?.title_en || 'UGC NET Paper-1';
@@ -648,15 +650,57 @@ Return ONLY valid JSON:
     const correctOption = ['A', 'B', 'C', 'D'].includes(rawCorrect) ? rawCorrect : 'A';
     const explanation = String(item?.explanation_bengali || item?.explanation || `${topicContext} বিষয়ের সঠিক উত্তর (${correctOption})।`).trim();
 
-    const patternType = String(item?.type || 'NTA Paper-1 MCQ').trim();
+    let patternType = String(item?.type || 'NTA Paper-1 MCQ').trim();
     const finalStatements = [...listOrStatements];
-    if (/assertion|reason/i.test(patternType) && !finalStatements.some((l) => /assertion\s*\(a\)/i.test(l))) {
-      if (item?.assertion) finalStatements.unshift(`Assertion (A): ${String(item.assertion).trim()}`);
-      if (item?.reason) finalStatements.push(`Reason (R): ${String(item.reason).trim()}`);
+
+    const assertionText = String(item?.assertion || item?.assertion_a || '').trim();
+    const reasonText = String(item?.reason || item?.reason_r || '').trim();
+    if (assertionText && !finalStatements.some((l) => /assertion/i.test(l))) {
+      finalStatements.unshift(`Assertion (A): ${assertionText}`);
     }
-    if (/statement/i.test(patternType) && !finalStatements.some((l) => /statement\s*i/i.test(l))) {
-      if (item?.statement_1) finalStatements.unshift(`Statement I: ${String(item.statement_1).trim()}`);
-      if (item?.statement_2) finalStatements.push(`Statement II: ${String(item.statement_2).trim()}`);
+    if (reasonText && !finalStatements.some((l) => /reason/i.test(l))) {
+      finalStatements.push(`Reason (R): ${reasonText}`);
+    }
+
+    const st1Text = String(item?.statement_1 || item?.statementI || item?.statement_i || '').trim();
+    const st2Text = String(item?.statement_2 || item?.statementII || item?.statement_ii || '').trim();
+    if (st1Text && !finalStatements.some((l) => /statement\s*(i|1)\b/i.test(l))) {
+      finalStatements.unshift(`Statement I: ${st1Text}`);
+    }
+    if (st2Text && !finalStatements.some((l) => /statement\s*(ii|2)\b/i.test(l))) {
+      finalStatements.push(`Statement II: ${st2Text}`);
+    }
+
+    if (Array.isArray(item?.list_1) && item.list_1.length && !finalStatements.some((l) => /list-?i\b/i.test(l))) {
+      finalStatements.push(`List-I: ${item.list_1.map(String).join(' | ')}`);
+    }
+    if (Array.isArray(item?.list_2) && item.list_2.length && !finalStatements.some((l) => /list-?ii\b/i.test(l))) {
+      finalStatements.push(`List-II: ${item.list_2.map(String).join(' | ')}`);
+    }
+
+    // Strict completeness guard: never show a Statement/Assertion/Match-List badge without actual statements
+    const isStatementPattern = /statement/i.test(patternType);
+    const isAssertionPattern = /assertion|reason/i.test(patternType);
+    const isMatchPattern = /match|matching|list/i.test(patternType);
+
+    if (isStatementPattern) {
+      const hasS1 = finalStatements.some((l) => /statement\s*(i|1)\b/i.test(l));
+      const hasS2 = finalStatements.some((l) => /statement\s*(ii|2)\b/i.test(l));
+      if (!hasS1 || !hasS2) {
+        finalStatements.length = 0;
+        finalStatements.push(`Statement I: ${explanation}`);
+        finalStatements.push(`Statement II: In ${topicContext}, verify whether the condition holds universally under NTA UGC NET rules.`);
+      }
+    } else if (isAssertionPattern) {
+      const hasA = finalStatements.some((l) => /assertion/i.test(l));
+      const hasR = finalStatements.some((l) => /reason/i.test(l));
+      if (!hasA || !hasR) {
+        finalStatements.length = 0;
+        finalStatements.push(`Assertion (A): ${questionEn}`);
+        finalStatements.push(`Reason (R): ${explanation}`);
+      }
+    } else if (isMatchPattern && finalStatements.length < 2) {
+      patternType = 'NTA Paper-1 MCQ';
     }
 
     return {
