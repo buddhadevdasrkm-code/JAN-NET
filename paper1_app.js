@@ -1009,7 +1009,73 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     const cacheKey = getNoteCacheKey(subunit?.id || '', microTopic);
     const note = subunit && (state.notesCache[cacheKey] || state.notesCache[subunit.id] || syllabusData?.starter_notes?.[subunit.id]);
     if (!note) return showToast('প্রিন্ট করার আগে নোটস তৈরি করুন।');
-    triggerCleanPrint(`Paper1_Unit${unit.number}_Notes`, `<h1>${escapeHtml(note.title)}</h1><p>${escapeHtml(note.context)}</p>`);
+
+    const quotesHtml = (note.key_quotes || []).map((q) => `
+      <div class="print-avoid-break" style="border-left:3px solid #e06d1b;padding:8px 10px;margin:8px 0;background:#fff8ed;">
+        <div style="font-weight:700;">${escapeHtml(q.quote)}</div>
+        <div style="font-size:11px;color:#334155;margin-top:2px;">${escapeHtml(q.meaning)} <span style="float:right;font-weight:600;">[${escapeHtml(q.source)}]</span></div>
+      </div>`).join('');
+
+    let tableHtml = '';
+    if (note.comparative_table && Array.isArray(note.comparative_table.headers)) {
+      const ths = note.comparative_table.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('');
+      const trs = (note.comparative_table.rows || []).map((row) =>
+        `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`
+      ).join('');
+      tableHtml = `
+        <h3 style="margin-top:14px;font-size:14px;">তুলনামূলক ছক (Comparative Matrix)</h3>
+        <table class="print-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+    }
+
+    const trapsHtml = (note.exam_traps || []).map((t) =>
+      `<li style="margin-bottom:5px;">${escapeHtml(t)}</li>`
+    ).join('');
+
+    const html = `
+      <div style="font-size:11px;color:#64748b;margin-bottom:6px;">
+        UGC NET Paper-1 • Unit ${unit.number}: ${escapeHtml(unit.title_bn)} • ${escapeHtml(subunit.title_bn)}${microTopic ? ` (${escapeHtml(microTopic)})` : ''}
+      </div>
+      <h1 style="font-size:18px;margin:0 0 8px 0;color:#a33f0d;">${escapeHtml(note.title)}</h1>
+      <p style="font-size:12px;line-height:1.65;margin:0 0 12px 0;">${escapeHtml(note.context)}</p>
+      ${quotesHtml ? `<h3 style="font-size:14px;margin:12px 0 6px 0;">মূল ধারণা, সূত্র ও সংজ্ঞা</h3>${quotesHtml}` : ''}
+      ${tableHtml}
+      ${trapsHtml ? `<div class="print-avoid-break" style="margin-top:14px;"><h3 style="font-size:14px;margin:0 0 6px 0;color:#be123c;">Exam Traps</h3><ul style="padding-left:18px;font-size:12px;margin:0;">${trapsHtml}</ul></div>` : ''}
+    `;
+
+    triggerCleanPrint(`Paper1_Unit${unit.number}_Notes`, html);
+  }
+
+  function printBookmarkedMcqs() {
+    const bmSet = new Set(state.bookmarks);
+    const list = state.generatedMcqs.filter((q) => bmSet.has(q.id));
+    if (!list.length) return showToast('কোনো প্রশ্ন বুকমার্ক করা নেই।');
+
+    const html = `
+      <h1 style="font-size:18px;margin:0 0 12px 0;color:#a33f0d;">Paper-1 Bookmarked MCQs (${list.length})</h1>
+      ${list.map((q, i) => {
+        const stHtml = (q.list_or_statements && q.list_or_statements.length)
+          ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;padding:6px 8px;margin:6px 0;font-size:11px;">${q.list_or_statements.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}</div>`
+          : '';
+        const opts = q.options || {};
+        return `
+          <div class="print-avoid-break" style="border:1px solid #cbd5e1;border-radius:6px;padding:10px;margin-bottom:12px;font-size:12px;">
+            <div style="font-weight:700;margin-bottom:4px;">Q${i + 1}. ${escapeHtml(q.question_sanskrit)} <span style="font-size:10px;color:#64748b;">[${escapeHtml(q.type)} • ${escapeHtml(q.difficulty)}]</span></div>
+            ${stHtml}
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:6px 0;font-size:11px;">
+              <div>(A) ${escapeHtml(opts.A || '')}</div>
+              <div>(B) ${escapeHtml(opts.B || '')}</div>
+              <div>(C) ${escapeHtml(opts.C || '')}</div>
+              <div>(D) ${escapeHtml(opts.D || '')}</div>
+            </div>
+            <div style="font-size:11px;background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 8px;margin-top:6px;">
+              <strong>সঠিক উত্তর: (${escapeHtml(q.correct_option)})</strong> • <em>${escapeHtml(q.source_reference)}</em><br/>
+              ${escapeHtml(q.explanation_bengali)}
+            </div>
+          </div>`;
+      }).join('')}
+    `;
+
+    triggerCleanPrint('Paper1_Bookmarked_MCQs', html);
   }
 
   function printBookmarkedMcqs() {
