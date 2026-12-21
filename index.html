@@ -7,7 +7,7 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
@@ -16,8 +16,7 @@
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"Noto Sans Bengali"', '"Noto Sans Devanagari"', 'system-ui', 'sans-serif'],
-            devanagari: ['"Noto Sans Devanagari"', '"Noto Sans Bengali"', 'serif']
+            sans: ['"Noto Sans Bengali"', 'system-ui', 'sans-serif']
           },
           colors: {
             saffron: { 50: '#fff8ed', 100: '#ffefd4', 500: '#e06d1b', 600: '#c7540f', 700: '#a33f0d' }
@@ -27,8 +26,7 @@
     };
   </script>
   <style>
-    body { font-family: 'Noto Sans Bengali', 'Noto Sans Devanagari', sans-serif; }
-    .sanskrit-text { font-family: 'Noto Sans Devanagari', serif; line-height: 1.75; }
+    body { font-family: 'Noto Sans Bengali', system-ui, sans-serif; }
     .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
     .custom-scroll::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.45); border-radius: 999px; }
     @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
@@ -37,7 +35,7 @@
       @page { size: A4; margin: 14mm 12mm; }
       html, body { background: #ffffff !important; color: #0f172a !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; height: auto !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       body > *:not(#printArea) { display: none !important; }
-      #printArea { display: block !important; position: static !important; overflow: visible !important; height: auto !important; max-height: none !important; width: 100% !important; color: #0f172a !important; font-family: 'Noto Sans Bengali', 'Noto Sans Devanagari', sans-serif; }
+      #printArea { display: block !important; position: static !important; overflow: visible !important; height: auto !important; max-height: none !important; width: 100% !important; color: #0f172a !important; font-family: 'Noto Sans Bengali', sans-serif; }
       .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
       .print-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
       .print-table th, .print-table td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
@@ -129,7 +127,7 @@
 
       <section id="tab-mcq" class="tab-panel hidden space-y-4">
         <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <div>
               <label class="block text-[11px] font-semibold text-slate-500 mb-1">কঠিনতা (Difficulty)</label>
               <select id="mcqDifficulty" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
@@ -150,6 +148,14 @@
               </select>
             </div>
             <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">ভাষা (Medium)</label>
+              <select id="mcqQuestionLang" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <option value="bilingual" selected>English + বাংলা</option>
+                <option value="en">English Only</option>
+                <option value="bn">বাংলা অনুবাদ</option>
+              </select>
+            </div>
+            <div>
               <label class="block text-[11px] font-semibold text-slate-500 mb-1">প্রশ্ন সংখ্যা</label>
               <select id="mcqCount" class="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <option value="5" selected>৫টি নতুন প্রশ্ন</option>
@@ -157,7 +163,7 @@
                 <option value="10">১০টি নতুন প্রশ্ন</option>
               </select>
             </div>
-            <div class="flex items-end">
+            <div class="col-span-2 sm:col-span-1 flex items-end">
               <button id="btnGenerateMcq" class="w-full py-2 px-3 rounded-xl text-xs font-bold bg-gradient-to-r from-saffron-500 to-amber-600 text-white hover:opacity-95 shadow-sm transition">✨ অফুরন্ত প্রশ্ন তৈরি করুন</button>
             </div>
           </div>
