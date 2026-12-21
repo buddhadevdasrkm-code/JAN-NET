@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'ugc_net_paper1_sadhana_v1';
+  const STORAGE_KEY = 'ugc_net_paper1_sadhana_v2';
   const WORKER_PROXY_URL = 'https://workers-playground-blue-brook-e550.buddhadev-das-rkmvu.workers.dev';
 
   const I18N = {
@@ -21,6 +21,7 @@
 
   let state = {
     lang: 'bn',
+    questionLang: 'bilingual', // 'en' | 'bilingual' | 'bn'
     theme: 'light',
     activeTab: 'study',
     activeUnitId: 'p1_u1',
@@ -59,6 +60,10 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function hasDevanagari(str) {
+    return /[\u0900-\u097F]/.test(String(str || ''));
   }
 
   function showToast(msg, duration = 3800) {
@@ -110,6 +115,7 @@
         state = {
           ...state,
           ...saved,
+          questionLang: ['en', 'bilingual', 'bn'].includes(saved.questionLang) ? saved.questionLang : 'bilingual',
           microProgress: { ...(saved.microProgress || {}) },
           stats: { ...state.stats, ...(saved.stats || {}) }
         };
@@ -146,6 +152,7 @@
       const tab = btn.getAttribute('data-tab');
       if (dict.tabs[tab]) btn.textContent = dict.tabs[tab];
     });
+    if ($('mcqQuestionLang')) $('mcqQuestionLang').value = state.questionLang;
   }
 
   function updateHeaderBadges() {
@@ -313,7 +320,7 @@
       const res = await fetch(`${baseUrl}/api/gemini`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: promptText, expectJson, temperature: 0.72 })
+        body: JSON.stringify({ prompt: promptText, expectJson, temperature: 0.65 })
       });
       const rawBody = await res.text();
       let data = {};
@@ -604,28 +611,62 @@ Return ONLY valid JSON:
 
   function normalizeMcqItem(item, { unit, subunit, microTopic, difficulty, fallbackIndex = 0 }) {
     const rawOptions = item?.options && typeof item.options === 'object' ? item.options : {};
+    const rawOptionsBn = item?.options_bn && typeof item.options_bn === 'object' ? item.options_bn : {};
+
     const options = {
       A: String(rawOptions.A || rawOptions.a || '').trim() || 'Option A',
       B: String(rawOptions.B || rawOptions.b || '').trim() || 'Option B',
       C: String(rawOptions.C || rawOptions.c || '').trim() || 'Option C',
       D: String(rawOptions.D || rawOptions.d || '').trim() || 'Option D'
     };
-    const listOrStatements = Array.isArray(item?.list_or_statements)
-      ? item.list_or_statements.map((x) => String(x || '').trim()).filter(Boolean)
-      : [];
+
+    const options_bn = {
+      A: String(rawOptionsBn.A || rawOptionsBn.a || '').trim(),
+      B: String(rawOptionsBn.B || rawOptionsBn.b || '').trim(),
+      C: String(rawOptionsBn.C || rawOptionsBn.c || '').trim(),
+      D: String(rawOptionsBn.D || rawOptionsBn.d || '').trim()
+    };
+
+    const rawLines = Array.isArray(item?.list_or_statements)
+      ? item.list_or_statements
+      : Array.isArray(item?.statements)
+        ? item.statements
+        : [];
+    const listOrStatements = rawLines.map((x) => String(x || '').trim()).filter(Boolean);
+
     const topicContext = microTopic || subunit?.title_en || unit?.title_en || 'UGC NET Paper-1';
-    const questionText = String(item?.question_sanskrit || item?.question || '').trim()
-      || `${topicContext} — Choose the most appropriate option (Q#${fallbackIndex + 1}).`;
+    const candidateEn = String(item?.question_en || item?.question || '').trim();
+    const candidateLegacy = String(item?.question_sanskrit || '').trim();
+    const questionEn = (!hasDevanagari(candidateEn) && candidateEn)
+      ? candidateEn
+      : (!hasDevanagari(candidateLegacy) && candidateLegacy)
+        ? candidateLegacy
+        : `${topicContext} — Choose the most appropriate option (Q#${fallbackIndex + 1}).`;
+
+    const questionBn = String(item?.question_bn || '').trim();
     const rawCorrect = String(item?.correct_option || 'A').trim().toUpperCase().charAt(0);
     const correctOption = ['A', 'B', 'C', 'D'].includes(rawCorrect) ? rawCorrect : 'A';
     const explanation = String(item?.explanation_bengali || item?.explanation || `${topicContext} বিষয়ের সঠিক উত্তর (${correctOption})।`).trim();
 
+    const patternType = String(item?.type || 'NTA Paper-1 MCQ').trim();
+    const finalStatements = [...listOrStatements];
+    if (/assertion|reason/i.test(patternType) && !finalStatements.some((l) => /assertion\s*\(a\)/i.test(l))) {
+      if (item?.assertion) finalStatements.unshift(`Assertion (A): ${String(item.assertion).trim()}`);
+      if (item?.reason) finalStatements.push(`Reason (R): ${String(item.reason).trim()}`);
+    }
+    if (/statement/i.test(patternType) && !finalStatements.some((l) => /statement\s*i/i.test(l))) {
+      if (item?.statement_1) finalStatements.unshift(`Statement I: ${String(item.statement_1).trim()}`);
+      if (item?.statement_2) finalStatements.push(`Statement II: ${String(item.statement_2).trim()}`);
+    }
+
     return {
-      type: String(item?.type || 'NTA Paper-1 MCQ').trim(),
+      type: patternType,
       difficulty: String(item?.difficulty || difficulty || 'JRF').trim(),
-      question_sanskrit: questionText,
-      list_or_statements: listOrStatements,
+      question_en: questionEn,
+      question_bn: questionBn,
+      list_or_statements: finalStatements,
       options,
+      options_bn,
       correct_option: correctOption,
       source_reference: String(item?.source_reference || 'UGC NET Paper-1').trim(),
       explanation_bengali: explanation,
@@ -633,18 +674,51 @@ Return ONLY valid JSON:
     };
   }
 
+  function formatQuestionDisplay(q, mode = state.questionLang) {
+    const en = String(q.question_en || q.question_sanskrit || '').trim();
+    const bn = String(q.question_bn || '').trim();
+    if (mode === 'en') return { primary: en, secondary: '' };
+    if (mode === 'bn') return { primary: bn || en, secondary: bn ? '' : '' };
+    return { primary: en, secondary: bn && bn !== en ? bn : '' };
+  }
+
+  function formatOptionDisplay(q, key, mode = state.questionLang) {
+    const en = String(q.options?.[key] || '').trim();
+    const bn = String(q.options_bn?.[key] || '').trim();
+    if (mode === 'en') return { primary: en, secondary: '' };
+    if (mode === 'bn') return { primary: bn || en, secondary: '' };
+    return { primary: en, secondary: bn && bn !== en ? bn : '' };
+  }
+
   async function fetchFreshMcqs({ unit, subunit, microTopic = '', count = 5, difficulty = 'JRF', pattern = 'MIXED', customFocus = '' }) {
     const avoidList = state.recentConcepts.slice(-20).join(', ') || 'None';
     const scopeText = customFocus || `Unit ${unit.number}: ${unit.title_en} | Sub-unit: ${subunit.title_en}${microTopic ? ` | Topic: ${microTopic}` : ''}`;
 
+    const patternInstruction = pattern === 'Assertion-Reason'
+      ? 'EVERY question MUST be Assertion-Reason. Put full "Assertion (A): ..." and "Reason (R): ..." inside list_or_statements.'
+      : pattern === 'Statement I & II'
+        ? 'EVERY question MUST be Statement I & II. Put full "Statement I: ..." and "Statement II: ..." inside list_or_statements.'
+        : pattern === 'Match List'
+          ? 'EVERY question MUST be Match List. Put complete List-I items (A, B, C, D) and List-II items (I, II, III, IV) inside list_or_statements.'
+          : pattern === 'Chronological'
+            ? 'EVERY question MUST be Chronological ordering. Put numbered/lettered items inside list_or_statements.'
+            : 'Include complete statements/lists inside list_or_statements whenever using Statement, Assertion-Reason, or Match List.';
+
     const prompt = `
 You are an NTA UGC NET Paper-1 Examiner.
+CRITICAL LANGUAGE RULE:
+- UGC NET Paper-1 is NEVER in Sanskrit. Do NOT write Sanskrit/Devanagari questions or Sanskrit options.
+- Write ALL questions, statements, lists, and options in clear, authentic NTA UGC NET English.
+- ALSO provide concise, natural Bengali translations in "question_bn" and "options_bn" for student convenience.
+- NEVER leave a question incomplete: if type is Assertion-Reason, Statement I & II, or Match List, list_or_statements MUST contain the full text of every statement/list item.
+
 Generate ${count} brand-new, accurate, challenging MCQs strictly from: ${scopeText}
 Difficulty: ${difficulty} | Pattern: ${pattern}
+${patternInstruction}
 Avoid repeating: [${avoidList}]
 
 Return ONLY a valid JSON array of ${count} objects with keys:
-type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), correct_option, source_reference, explanation_bengali, concept_tag.
+type, difficulty, question_en, question_bn, list_or_statements, options ({A,B,C,D}), options_bn ({A,B,C,D}), correct_option, source_reference, explanation_bengali, concept_tag.
 `;
     const arr = await callGeminiAPI(prompt, true);
     if (!Array.isArray(arr)) throw new Error('অপ্রত্যাশিত JSON ফরম্যাট।');
@@ -711,15 +785,18 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       return;
     }
 
+    const qMode = state.questionLang || 'bilingual';
     container.innerHTML = '';
+
     list.forEach((q, idx) => {
       const isBookmarked = state.bookmarks.includes(q.id);
       const answered = q.userSelected !== null && q.userSelected !== undefined;
+      const qDisp = formatQuestionDisplay(q, qMode);
       const card = document.createElement('article');
       card.className = 'p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5';
 
       const statementsHtml = (q.list_or_statements && q.list_or_statements.length)
-        ? `<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 space-y-1.5 text-sm">${q.list_or_statements.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div>`
+        ? `<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 space-y-1.5 text-sm">${q.list_or_statements.map((l) => `<p class="leading-relaxed">${escapeHtml(l)}</p>`).join('')}</div>`
         : '';
 
       card.innerHTML = `
@@ -731,7 +808,10 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
           </div>
           <button class="btn-bookmark text-xs px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">${isBookmarked ? '★ বুকমার্কড' : '☆ বুকমার্ক'}</button>
         </div>
-        <h4 class="font-semibold text-[15px] text-slate-900 dark:text-white">${escapeHtml(q.question_sanskrit)}</h4>
+        <div class="space-y-1">
+          <h4 class="font-semibold text-[15px] leading-snug text-slate-900 dark:text-white">${escapeHtml(qDisp.primary)}</h4>
+          ${qDisp.secondary ? `<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">${escapeHtml(qDisp.secondary)}</p>` : ''}
+        </div>
         ${statementsHtml}
         <div class="grid sm:grid-cols-2 gap-2.5 options-grid"></div>
         <div class="explanation-box ${answered ? '' : 'hidden'} p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 space-y-1.5 text-xs">
@@ -745,6 +825,7 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
       const optionsGrid = card.querySelector('.options-grid');
       ['A', 'B', 'C', 'D'].forEach((key) => {
         const optBtn = document.createElement('button');
+        const optDisp = formatOptionDisplay(q, key, qMode);
         let style = 'border-slate-200 dark:border-slate-700 hover:border-saffron-500 bg-white dark:bg-slate-900';
         if (answered) {
           if (key === q.correct_option) style = 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold';
@@ -753,7 +834,12 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
         }
         optBtn.className = `text-left p-3 rounded-xl border text-xs sm:text-sm flex items-start gap-2 transition ${style}`;
         optBtn.disabled = answered;
-        optBtn.innerHTML = `<span class="font-bold shrink-0">(${key})</span><span>${escapeHtml(q.options[key] || '')}</span>`;
+        optBtn.innerHTML = `
+          <span class="font-bold shrink-0">(${key})</span>
+          <span class="min-w-0">
+            <span class="block leading-snug">${escapeHtml(optDisp.primary)}</span>
+            ${optDisp.secondary ? `<span class="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(optDisp.secondary)}</span>` : ''}
+          </span>`;
         optBtn.addEventListener('click', () => {
           q.userSelected = key;
           recordAnswerStat(q, key === q.correct_option);
@@ -901,18 +987,30 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     if (!q) return;
     if (cbt.status[i] === 'not_visited') cbt.status[i] = 'not_answered';
     if ($('cbtProgressText')) $('cbtProgressText').textContent = `Q ${i + 1} / ${cbt.questions.length}`;
+    const qMode = state.questionLang || 'bilingual';
+    const qDisp = formatQuestionDisplay(q, qMode);
     const stHtml = (q.list_or_statements && q.list_or_statements.length)
-      ? `<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-sm">${q.list_or_statements.map((l) => `<p>${escapeHtml(l)}</p>`).join('')}</div>`
+      ? `<div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-sm">${q.list_or_statements.map((l) => `<p class="leading-relaxed">${escapeHtml(l)}</p>`).join('')}</div>`
       : '';
     const selected = cbt.answers[i];
-    const optsHtml = ['A', 'B', 'C', 'D'].map((key) => `
-      <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer text-sm ${selected === key ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 font-semibold' : 'border-slate-200 dark:border-slate-700'}">
-        <input type="radio" name="cbt_opt" value="${key}" ${selected === key ? 'checked' : ''} class="mt-1 accent-indigo-600" />
-        <span><strong>(${key})</strong> ${escapeHtml(q.options[key] || '')}</span>
-      </label>`).join('');
+    const optsHtml = ['A', 'B', 'C', 'D'].map((key) => {
+      const optDisp = formatOptionDisplay(q, key, qMode);
+      return `
+        <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer text-sm ${selected === key ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 font-semibold' : 'border-slate-200 dark:border-slate-700'}">
+          <input type="radio" name="cbt_opt" value="${key}" ${selected === key ? 'checked' : ''} class="mt-1 accent-indigo-600" />
+          <span class="min-w-0">
+            <strong>(${key})</strong> ${escapeHtml(optDisp.primary)}
+            ${optDisp.secondary ? `<span class="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(optDisp.secondary)}</span>` : ''}
+          </span>
+        </label>`;
+    }).join('');
     $('cbtQuestionBody').innerHTML = `
       <div class="flex items-center justify-between text-xs"><span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">${escapeHtml(q.type)}</span><span class="text-slate-400 font-semibold">Marks: +2</span></div>
-      <h4 class="font-semibold text-base">${escapeHtml(q.question_sanskrit)}</h4>${stHtml}<div class="space-y-2.5">${optsHtml}</div>`;
+      <div class="space-y-1">
+        <h4 class="font-semibold text-base leading-snug">${escapeHtml(qDisp.primary)}</h4>
+        ${qDisp.secondary ? `<p class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(qDisp.secondary)}</p>` : ''}
+      </div>
+      ${stHtml}<div class="space-y-2.5">${optsHtml}</div>`;
     $('cbtQuestionBody').querySelectorAll('input[name="cbt_opt"]').forEach((r) => {
       r.addEventListener('change', (e) => { cbt.answers[i] = e.target.value; renderCbtQuestion(); });
     });
@@ -1060,22 +1158,24 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     const list = state.generatedMcqs.filter((q) => bmSet.has(q.id));
     if (!list.length) return showToast('কোনো প্রশ্ন বুকমার্ক করা নেই।');
 
+    const qMode = state.questionLang || 'bilingual';
     const html = `
       <h1 style="font-size:18px;margin:0 0 12px 0;color:#a33f0d;">Paper-1 Bookmarked MCQs (${list.length})</h1>
       ${list.map((q, i) => {
+        const qDisp = formatQuestionDisplay(q, qMode);
         const stHtml = (q.list_or_statements && q.list_or_statements.length)
           ? `<div style="background:#f8fafc;border:1px solid #e2e8f0;padding:6px 8px;margin:6px 0;font-size:11px;">${q.list_or_statements.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}</div>`
           : '';
-        const opts = q.options || {};
         return `
           <div class="print-avoid-break" style="border:1px solid #cbd5e1;border-radius:6px;padding:10px;margin-bottom:12px;font-size:12px;">
-            <div style="font-weight:700;margin-bottom:4px;">Q${i + 1}. ${escapeHtml(q.question_sanskrit)} <span style="font-size:10px;color:#64748b;">[${escapeHtml(q.type)} • ${escapeHtml(q.difficulty)}]</span></div>
+            <div style="font-weight:700;margin-bottom:4px;">Q${i + 1}. ${escapeHtml(qDisp.primary)} <span style="font-size:10px;color:#64748b;">[${escapeHtml(q.type)} • ${escapeHtml(q.difficulty)}]</span></div>
+            ${qDisp.secondary ? `<div style="font-size:11px;color:#475569;margin-bottom:4px;">${escapeHtml(qDisp.secondary)}</div>` : ''}
             ${stHtml}
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:6px 0;font-size:11px;">
-              <div>(A) ${escapeHtml(opts.A || '')}</div>
-              <div>(B) ${escapeHtml(opts.B || '')}</div>
-              <div>(C) ${escapeHtml(opts.C || '')}</div>
-              <div>(D) ${escapeHtml(opts.D || '')}</div>
+              ${['A', 'B', 'C', 'D'].map((k) => {
+                const od = formatOptionDisplay(q, k, qMode);
+                return `<div>(${k}) ${escapeHtml(od.primary)}${od.secondary ? ` <em>(${escapeHtml(od.secondary)})</em>` : ''}</div>`;
+              }).join('')}
             </div>
             <div style="font-size:11px;background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 8px;margin-top:6px;">
               <strong>সঠিক উত্তর: (${escapeHtml(q.correct_option)})</strong> • <em>${escapeHtml(q.source_reference)}</em><br/>
@@ -1149,6 +1249,12 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     $('syllabusSearch')?.addEventListener('input', (e) => renderSyllabusTree(e.target.value));
     $('sidebarOverlay')?.addEventListener('click', closeMobileSidebar);
     $('chkBookmarkedOnly')?.addEventListener('change', renderMcqFeed);
+    $('mcqQuestionLang')?.addEventListener('change', (e) => {
+      state.questionLang = e.target.value || 'bilingual';
+      saveState();
+      renderMcqFeed();
+      if (cbt.active) renderCbtQuestion();
+    });
   }
 
   if (document.readyState === 'loading') {
