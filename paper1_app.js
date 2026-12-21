@@ -994,14 +994,24 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     if (!printArea) return;
     const orig = document.title;
     document.title = title;
+    printArea.classList.remove('hidden');
     printArea.innerHTML = html;
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       document.title = orig;
       printArea.innerHTML = '';
+      printArea.classList.add('hidden');
       window.removeEventListener('afterprint', cleanup);
     };
     window.addEventListener('afterprint', cleanup);
-    setTimeout(() => window.print(), 120);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        window.print();
+        setTimeout(cleanup, 1500);
+      });
+    });
   }
 
   function printDeepStudyNotes() {
@@ -1076,13 +1086,6 @@ type, difficulty, question_sanskrit, list_or_statements, options ({A,B,C,D}), co
     `;
 
     triggerCleanPrint('Paper1_Bookmarked_MCQs', html);
-  }
-
-  function printBookmarkedMcqs() {
-    const bmSet = new Set(state.bookmarks);
-    const list = state.generatedMcqs.filter((q) => bmSet.has(q.id));
-    if (!list.length) return showToast('কোনো প্রশ্ন বুকমার্ক করা নেই।');
-    triggerCleanPrint('Paper1_Bookmarked_MCQs', list.map((q, i) => `<div style="margin-bottom:10px;"><strong>Q${i + 1}.</strong> ${escapeHtml(q.question_sanskrit)}</div>`).join(''));
   }
 
   function switchTab(tabName) {
